@@ -125,7 +125,8 @@ class GPT(nn.Module):
     def num_params(self, non_embedding=True):
         n = sum(p.numel() for p in self.parameters())
         if non_embedding:
-            # wte is tied to lm_head, so it's counted once; subtract positional embeddings
+            #wte is tied to lm_head, so it's counted once; subtract token and positional embeddings
+            n -= self.transformer.wte.weight.numel()
             n -= self.transformer.wpe.weight.numel()
         return n
 
