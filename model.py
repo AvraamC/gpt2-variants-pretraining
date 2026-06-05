@@ -9,19 +9,66 @@ import torch.nn as nn
 from torch.nn import functional as F
 
 
+#--------- Variants (RMSNorm, RoPE,SwiGLU) which can be togggled via flags--------
+
+class RMSNorm(nn.Module):
+    #Root mean-square layer norm  with no mean subtraction ans no bias
+    def __init__(self, dim, eps=1e-5):
+        super().__init__()
+        self.weight = nn.Parameter(torch.ones(dim))
+        self.eps = eps
+
+    def forward(self, x):
+        #use float32 during normalization for stability and cast back to original type
+        dtype = x.dtype
+        x = x.float()
+        x = x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + self.eps) #x/sqrt(sum of x_i**2 + eps)
+        return (x * self.weight).to(dtype)
+
+
+def build_rope_cache(seq_len, head_dim, base=10000.0):
+    #Precompute the cos/sin tables for rotary embeddings with shape seq_len,head_dim/2
+    assert head_dim % 2 == 0, "RoPE needs an even head dimensin"
+    theta = 1.0 /(base ** (torch.arange(0, head_dim, 2).float() / head_dim)) #theta = 1/(10000**(2i/d))
+    t = torch.arange(seq_len).float()
+    freqs = torch.outer(t, theta)  #(seq_len, head_dim/2)
+    return freqs.cos(), freqs.sin()
+
+
+#Map (x1, x2) halves to (-x2, x1) for the rotary multiplication
+def rotate_half(x):
+    x1, x2 = x.chunk(2, dim=-1)
+    return torch.cat((-x2, x1), dim=-1)
+
+
+def apply_rope(x, cos, sin):
+    #Rotate q/k by their absolute position, v stays as is
+
+    dtype = x.dtype #(B, n_head, T, head_dim)
+    x = x.float()
+    cos = torch.cat((cos, cos), dim=-1)[None, None].float()  #(1, 1, T, head_dim)
+    sin = torch.cat((sin, sin), dim=-1)[None, None].float()
+    return (x * cos + rotate_half(x) * sin).to(dtype) 
+
+
+def make_norm(config): #make this dynamic based on flags chosed by the user
+    return RMSNorm(config.n_embd) if config.rmsnorm else nn.LayerNorm(config.n_embd)
+
+
 class CausalSelfAttention(nn.Module):
 
     def __init__(self, config):
         super().__init__()
         assert config.n_embd % config.n_head == 0
         self.flash_attn = bool(config.flash_attention)
-        # key, query, value projections for all heads, but in a batch (hence *3)
+        #key, query, value projections for all heads, but in a batch (hence *3)
         self.c_attn = nn.Linear(config.n_embd, 3 * config.n_embd)
         # output projection
         self.c_proj = nn.Linear(config.n_embd, config.n_embd)
         self.c_proj.NANOGPT_SCALE_INIT = 1
         self.n_head = config.n_head
         self.n_embd = config.n_embd
+        self.use_rope = config.rope
         # not really a bias, more of a causal mask (only used in the slow path)
         self.register_buffer(
             "bias",
@@ -29,13 +76,17 @@ class CausalSelfAttention(nn.Module):
             .view(1, 1, config.block_size, config.block_size),
         )
 
-    def forward(self, x):
+    def forward(self, x, cos=None, sin=None):
         B, T, C = x.shape
         qkv = self.c_attn(x)  # (B, T, 3*C)
         q, k, v = qkv.split(self.n_embd, dim=2)
         q = q.view(B, T, self.n_head, C // self.n_head).transpose(1, 2)  # (B, nh, T, hs)
         k = k.view(B, T, self.n_head, C // self.n_head).transpose(1, 2)
         v = v.view(B, T, self.n_head, C // self.n_head).transpose(1, 2)
+
+        if self.use_rope:
+            q = apply_rope(q, cos, sin)
+            k = apply_rope(k, cos, sin)
 
         if self.flash_attn:
             y = F.scaled_dot_product_attention(q, k, v, is_causal=True)
@@ -66,17 +117,37 @@ class MLP(nn.Module):
         return x
 
 
+def swiglu_hidden(n_embd, multiple_of=64):
+    #Return hidden size for Swiglus 3 matrices to match the GELU sizes
+    #Shrink 4x expansion in GELU by 2/3 since Sliglu has 3 projections vs 2 in GELU -> 4*2/3 = 8/3 & round to nice multiple
+    hidden = 2 / 3 * 4 * n_embd
+    return int(round(hidden / multiple_of)) * multiple_of
+
+
+class SwiGLUMLP(nn.Module):
+    def __init__(self, config):
+        super().__init__()
+        hidden = swiglu_hidden(config.n_embd)
+        self.c_gate = nn.Linear(config.n_embd, hidden, bias=False)
+        self.c_fc = nn.Linear(config.n_embd, hidden, bias=False)
+        self.c_proj = nn.Linear(hidden, config.n_embd, bias=False)
+        self.c_proj.NANOGPT_SCALE_INIT = 1
+
+    def forward(self, x):
+        return self.c_proj(F.silu(self.c_gate(x)) * self.c_fc(x)) #down(silu(gate(x)) * up(x))
+
+
 class Block(nn.Module):
 
     def __init__(self, config):
         super().__init__()
-        self.ln_1 = nn.LayerNorm(config.n_embd)
+        self.ln_1 = make_norm(config)
         self.attn = CausalSelfAttention(config)
-        self.ln_2 = nn.LayerNorm(config.n_embd)
-        self.mlp = MLP(config)
+        self.ln_2 = make_norm(config)
+        self.mlp = SwiGLUMLP(config) if config.swiglu else MLP(config)
 
-    def forward(self, x):
-        x = x + self.attn(self.ln_1(x))
+    def forward(self, x, cos=None, sin=None):
+        x = x + self.attn(self.ln_1(x), cos, sin)
         x = x + self.mlp(self.ln_2(x))
         return x
 
@@ -89,6 +160,11 @@ class GPTConfig:
     n_head: int = 8
     n_embd: int = 512
     flash_attention: bool = True
+    #architecture variants (toggleable, param-matched)
+    rope: bool = False        #RoPE (replaces learned wpe)
+    rmsnorm: bool = False      #RMSNorm instead of LayerNorm
+    swiglu: bool = False       #gated SwiGLU instead of GELU
+    rope_base: float = 10000.0
 
 
 class GPT(nn.Module):
@@ -97,13 +173,22 @@ class GPT(nn.Module):
         super().__init__()
         self.config = config
 
-        self.transformer = nn.ModuleDict(dict(
+        modules = dict(
             wte=nn.Embedding(config.vocab_size, config.n_embd),
-            wpe=nn.Embedding(config.block_size, config.n_embd),
             h=nn.ModuleList([Block(config) for _ in range(config.n_layer)]),
-            ln_f=nn.LayerNorm(config.n_embd),
-        ))
+            ln_f=make_norm(config),
+        )
+        if not config.rope:
+            #RoPE replaces the learned positional embedding, else use positionalEmbedding
+            modules['wpe'] = nn.Embedding(config.block_size, config.n_embd)
+        self.transformer = nn.ModuleDict(modules)
         self.lm_head = nn.Linear(config.n_embd, config.vocab_size, bias=False)
+
+        if config.rope:
+            cos, sin = build_rope_cache(config.block_size,
+                                        config.n_embd // config.n_head, config.rope_base)
+            self.register_buffer('rope_cos', cos, persistent=False)
+            self.register_buffer('rope_sin', sin, persistent=False)
 
         #weight sharing scheme (use same weights in token embedding matrix and lm head matrix)
         self.transformer.wte.weight = self.lm_head.weight
@@ -127,7 +212,8 @@ class GPT(nn.Module):
         if non_embedding:
             #wte is tied to lm_head, so it's counted once; subtract token and positional embeddings
             n -= self.transformer.wte.weight.numel()
-            n -= self.transformer.wpe.weight.numel()
+            if 'wpe' in self.transformer:
+                n -= self.transformer.wpe.weight.numel()
         return n
 
     def flops_per_token(self):
@@ -145,13 +231,17 @@ class GPT(nn.Module):
         B, T = idx.shape
         assert T <= self.config.block_size, \
             f"Cannot forward sequence of length {T}, block size is {self.config.block_size}"
-        pos = torch.arange(0, T, dtype=torch.long, device=idx.device)
-        pos_emb = self.transformer.wpe(pos)
         tok_emb = self.transformer.wte(idx)
-        x = tok_emb + pos_emb
+        if self.config.rope:
+            x = tok_emb
+            cos, sin = self.rope_cos[:T], self.rope_sin[:T]
+        else:
+            pos = torch.arange(0, T, dtype=torch.long, device=idx.device)
+            x = tok_emb + self.transformer.wpe(pos)
+            cos = sin = None
 
         for block in self.transformer.h:
-            x = block(x)
+            x = block(x, cos, sin)
 
         x = self.transformer.ln_f(x)
         logits = self.lm_head(x)
