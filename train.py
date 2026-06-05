@@ -43,6 +43,10 @@ def parse_args():
     p.add_argument('--n-head', type=int, default=8)
     p.add_argument('--n-embd', type=int, default=512)
     p.add_argument('--block-size', type=int, default=1024)
+    # architecture variants (toggleable, param-matched)
+    p.add_argument('--rope', action='store_true', help='rotary position embeddings (replaces wpe)')
+    p.add_argument('--rmsnorm', action='store_true', help='RMSNorm instead of LayerNorm')
+    p.add_argument('--swiglu', action='store_true', help='SwiGLU MLP instead of GELU MLP')
     # optimization
     p.add_argument('--total-batch-size', type=int, default=524288,
                    help='tokens per optimizer step (uses grad accumulation)')
@@ -68,8 +72,11 @@ def parse_args():
 
 
 def default_run_name(args):
-    return (f"L{args.n_layer}_H{args.n_head}_E{args.n_embd}_T{args.block_size}"
+    name = (f"L{args.n_layer}_H{args.n_head}_E{args.n_embd}_T{args.block_size}"
             f"_bs{args.total_batch_size}_lr{args.max_lr:g}")
+    tags = [t for t, on in [('rope', args.rope), ('rms', args.rmsnorm),
+                            ('swiglu', args.swiglu)] if on]
+    return name + ('_' + '_'.join(tags) if tags else '')
 
 
 def autodetect_device():
@@ -146,7 +153,8 @@ def main():
     val_loader = DataLoaderLite(os.path.join(args.data_dir, 'val.bin'), B, T)
 
     config = GPTConfig(block_size=args.block_size, n_layer=args.n_layer,
-                       n_head=args.n_head, n_embd=args.n_embd)
+                       n_head=args.n_head, n_embd=args.n_embd,
+                       rope=args.rope, rmsnorm=args.rmsnorm, swiglu=args.swiglu)
     model = GPT(config).to(device)
     flops_per_token = model.flops_per_token()
     print(f"model parameters: {model.num_params() / 1e6:.1f}M (non-embedding)")
