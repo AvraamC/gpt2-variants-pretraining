@@ -40,17 +40,17 @@ def parse_args():
     p.add_argument('--resume', action='store_true', help='resume from the run dir checkpoint')
     # model
     p.add_argument('--n-layer', type=int, default=6)
-    p.add_argument('--n-head', type=int, default=8)
-    p.add_argument('--n-embd', type=int, default=512)
-    p.add_argument('--block-size', type=int, default=1024)
+    p.add_argument('--n-head', type=int, default=6)
+    p.add_argument('--n-embd', type=int, default=384)
+    p.add_argument('--block-size', type=int, default=512)
     # optimization
-    p.add_argument('--total-batch-size', type=int, default=524288,
+    p.add_argument('--total-batch-size', type=int, default=98304,
                    help='tokens per optimizer step (uses grad accumulation)')
-    p.add_argument('--batch-size', type=int, default=16, help='micro-batch (sequences)')
-    p.add_argument('--max-steps', type=int, default=2000)
+    p.add_argument('--batch-size', type=int, default=48, help='micro-batch (sequences)')
+    p.add_argument('--max-steps', type=int, default=5000)
     p.add_argument('--max-lr', type=float, default=6e-4)
     p.add_argument('--min-lr-ratio', type=float, default=0.1)
-    p.add_argument('--warmup-steps', type=int, default=100)
+    p.add_argument('--warmup-steps', type=int, default=500)
     p.add_argument('--weight-decay', type=float, default=0.1)
     p.add_argument('--grad-clip', type=float, default=1.0)
     # eval / logging / checkpointing
@@ -59,8 +59,8 @@ def parse_args():
     p.add_argument('--eval-iters', type=int, default=50)
     p.add_argument('--log-interval', type=int, default=10)
     # misc
-    p.add_argument('--device', default=None, help='cuda|mps|cpu (autodetected if unset)')
-    p.add_argument('--seed', type=int, default=1337)
+    p.add_argument('--device', default='cuda', help='cuda|mps|cpu (autodetected if unset)')
+    p.add_argument('--seed', type=int, default=-1)
     p.add_argument('--compile', action='store_true', help='torch.compile the model')
     p.add_argument('--peak-tflops', type=float, default=None,
                    help='hardware peak TFLOPS for MFU (autodetected for known GPUs)')
@@ -258,6 +258,7 @@ def main():
         dt = (time.time() - t0)
         tok_per_sec = (B * T * grad_accum_steps) / dt
         mfu = (flops_per_token * tok_per_sec / (peak_tflops * 1e12)) if peak_tflops else None
+        
 
         if step % args.log_interval == 0 or last_step:
             mfu_str = f"{mfu * 100:.1f}%" if mfu is not None else "n/a"
