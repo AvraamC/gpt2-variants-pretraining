@@ -40,19 +40,13 @@ def parse_args():
     p.add_argument('--resume', action='store_true', help='resume from the run dir checkpoint')
     # model
     p.add_argument('--n-layer', type=int, default=6)
-<<<<<<< HEAD
     p.add_argument('--n-head', type=int, default=6)
     p.add_argument('--n-embd', type=int, default=384)
     p.add_argument('--block-size', type=int, default=512)
-=======
-    p.add_argument('--n-head', type=int, default=8)
-    p.add_argument('--n-embd', type=int, default=512)
-    p.add_argument('--block-size', type=int, default=1024)
     # architecture variants (toggleable, param-matched)
     p.add_argument('--rope', action='store_true', help='rotary position embeddings (replaces wpe)')
     p.add_argument('--rmsnorm', action='store_true', help='RMSNorm instead of LayerNorm')
     p.add_argument('--swiglu', action='store_true', help='SwiGLU MLP instead of GELU MLP')
->>>>>>> f95b1399d2d2aed6afdab24f8404e0b2def20dd2
     # optimization
     p.add_argument('--total-batch-size', type=int, default=98304,
                    help='tokens per optimizer step (uses grad accumulation)')
