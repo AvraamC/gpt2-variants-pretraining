@@ -70,7 +70,7 @@ def apply_rope(x, cos, sin):
 
 
 def make_norm(config): #make this dynamic based on flags chosed by the user
-    return nn.RMSNorm(config.n_embd) if config.rmsnorm else nn.LayerNorm(config.n_embd) #use Pytorch RMSNorm
+    return nn.RMSNorm(config.n_embd) if config.rmsnorm else nn.LayerNorm(config.n_embd) #use Pytorch RMSNorm implementation
 
 
 class CausalSelfAttention(nn.Module):
