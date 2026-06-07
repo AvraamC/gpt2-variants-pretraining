@@ -26,7 +26,7 @@ class RMSNorm(nn.Module):
         return (x * self.weight).to(dtype)
 
 
-def build_rope_cache(seq_len, head_dim, base=10000.0):
+def build_rope_cache_old(seq_len, head_dim, base=10000.0):
     #Precompute the cos/sin tables for rotary embeddings with shape seq_len,head_dim/2
     assert head_dim % 2 == 0, "RoPE needs an even head dimensin"
     theta = 1.0 /(base ** (torch.arange(0, head_dim, 2).float() / head_dim)) #theta = 1/(10000**(2i/d))
@@ -34,6 +34,21 @@ def build_rope_cache(seq_len, head_dim, base=10000.0):
     freqs = torch.outer(t, theta)  #(seq_len, head_dim/2)
     return freqs.cos(), freqs.sin()
 
+
+def build_rope_cache(seq_len, head_dim, base=10000.0, dtype=torch.float32):
+    #Precompute the cos/sin tables for rotary embeddings with shape seq_len,head_dim/2
+    assert head_dim % 2 == 0, "RoPE needs an even head dimensin"
+    
+    theta = 1.0 /(base ** (torch.arange(0, head_dim, 2).float() / head_dim)) #theta = 1/(10000**(2i/d))
+    t = torch.arange(seq_len).float()
+    freqs = torch.outer(t, theta)  #(seq_len, head_dim/2)
+    
+    cos = freqs.cos()
+    sin = freqs.sin()
+    
+    cos = torch.cat([cos, cos],dim=-1) #seq_len, head_dim
+    sin = torch.cat([sin, sin],dim=-1)
+    return cos, sin
 
 #Map (x1, x2) halves to (-x2, x1) for the rotary multiplication
 def rotate_half(x):
@@ -44,15 +59,18 @@ def rotate_half(x):
 def apply_rope(x, cos, sin):
     #Rotate q/k by their absolute position, v stays as is
 
-    dtype = x.dtype #(B, n_head, T, head_dim)
-    x = x.float()
-    cos = torch.cat((cos, cos), dim=-1)[None, None].float()  #(1, 1, T, head_dim)
-    sin = torch.cat((sin, sin), dim=-1)[None, None].float()
-    return (x * cos + rotate_half(x) * sin).to(dtype) 
+    #dtype = x.dtype #(B, n_head, T, head_dim)
+    #x = x.float()
+    #cos = torch.cat((cos, cos), dim=-1)[None, None].float()  #(1, 1, T, head_dim)
+    #sin = torch.cat((sin, sin), dim=-1)[None, None].float()
+    
+    cos = cos[None, None, : , :].to(dtype=x.dtype)
+    sin = sin[None, None, : , :].to(dtype=x.dtype)
+    return x * cos + rotate_half(x) * sin
 
 
 def make_norm(config): #make this dynamic based on flags chosed by the user
-    return RMSNorm(config.n_embd) if config.rmsnorm else nn.LayerNorm(config.n_embd)
+    return nn.RMSNorm(config.n_embd) if config.rmsnorm else nn.LayerNorm(config.n_embd) #use Pytorch RMSNorm
 
 
 class CausalSelfAttention(nn.Module):
