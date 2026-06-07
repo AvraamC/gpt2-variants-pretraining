@@ -12,6 +12,7 @@ logging. Refactored into:
 | `train.py`           | training loop: logs val loss / perplexity / throughput / MFU  |
 | `plot.py`            | plot & compare metrics across runs                            |
 | `sample.py`          | generate text from a checkpoint                               |
+| `test_variants.py`   | RoPE unit tests + variant param-matching checks               |
 
 ## 1. Prepare data (one time)
 
@@ -63,7 +64,36 @@ Resume a run (reuses the same run dir, appends to its metrics):
 python train.py --data-dir data/fineweb_edu --run-name <run-name> --resume
 ```
 
-## 3. Plot & compare runs
+## 3. Architecture variants
+
+Three modern variants are toggleable config flags (not forks), each
+parameter-matched to the baseline so comparisons are fair:
+
+| flag         | change                                              | vs baseline params |
+|--------------|-----------------------------------------------------|--------------------|
+| `--rope`     | rotary position embeddings (drops learned `wpe`)    | −1.16%             |
+| `--rmsnorm`  | RMSNorm instead of LayerNorm                        | −0.01%             |
+| `--swiglu`   | gated SwiGLU MLP, hidden shrunk to 8/3·n_embd       | −0.47%             |
+
+Flags compose, and the run name is tagged automatically:
+
+```bash
+python train.py --data-dir data/fineweb_edu --rope --rmsnorm --swiglu
+# -> out/L6_H8_E512_T1024_bs524288_lr0.0006_rope_rms_swiglu/
+```
+
+**Always run the tests before trusting a variant in a full run:**
+
+```bash
+python test_variants.py        # or: pytest test_variants.py
+```
+
+It unit-tests RoPE in isolation (identity at position 0, known rotation, norm
+preservation, and the relative-position dot-product property — a subtly wrong
+RoPE fails here) and asserts every variant's total params stay within 2% of
+baseline.
+
+## 4. Plot & compare runs
 
 ```bash
 python plot.py --all out --out compare.png        # every run under out/
@@ -73,7 +103,7 @@ python plot.py out/runA out/runB --out cmp.png    # specific runs
 Draws val loss, perplexity, throughput and MFU vs step (one line per run) and
 prints the per-run `summary.json` as a table.
 
-## 4. Sample
+## 5. Sample
 
 ```bash
 python sample.py --ckpt out/<run-name>/ckpt.pt --prompt "The history of" --num 3
