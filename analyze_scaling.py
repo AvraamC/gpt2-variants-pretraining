@@ -8,6 +8,7 @@ import json
 import glob
 import argparse
 
+import numpy as np
 import pandas as pd
 import matplotlib
 matplotlib.use('Agg')
@@ -32,6 +33,8 @@ def load_runs(out_dir):
             cfg = json.load(f)
         with open(summ_path) as f:
             summ = json.load(f)
+        if summ.get('status') != 'done':
+            continue  # partial runs have a partial token count -> wrong compute
         model = cfg.get('model', {})
         N = cfg.get('n_params_non_embedding')
         D = summ.get('total_tokens')
@@ -83,6 +86,41 @@ def report_verdict(best):
             print(f"  => {variant}: {verdict}\n")
 
 
+def fit_frontiers(best):
+    """Per-variant power-law fit log10(loss) = intercept + slope * log10(C) (frontier only)."""
+    fits = {}
+    for variant, line in best.groupby('variant'):
+        if len(line) < 2:
+            continue
+        slope, intercept = np.polyfit(np.log10(line['compute']),
+                                      np.log10(line['val_loss']), 1)
+        fits[variant] = (slope, intercept)
+    return fits
+
+
+def report_compute_gain(best, fits):
+    """Horizontal gap between frontiers: compute needed to match baseline loss.
+
+    With slopes fit independently the gap would depend on where you evaluate it,
+    so refit intercepts under a shared (mean) slope and report a single ratio.
+    """
+    print("\n=== power-law fits: log10(loss) = intercept + slope * log10(C) ===")
+    for variant, (slope, intercept) in sorted(fits.items()):
+        print(f"  {variant:18s} slope {slope:+.4f}  intercept {intercept:+.4f}")
+    if 'baseline' not in fits or len(fits) < 2:
+        return
+    b = np.mean([s for s, _ in fits.values()])
+    intercepts = {variant: np.mean(np.log10(line['val_loss']) - b * np.log10(line['compute']))
+                  for variant, line in best.groupby('variant') if variant in fits}
+    print(f"  shared slope used for the gain estimate: {b:+.4f}")
+    for variant in sorted(intercepts):
+        if variant == 'baseline':
+            continue
+        gain = 10 ** ((intercepts['baseline'] - intercepts[variant]) / b)
+        print(f"  => {variant}: matches baseline loss with {gain:.2f}x the compute "
+              f"({'better' if gain < 1 else 'worse'} than baseline)")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -101,13 +139,22 @@ def main():
                       'val_loss': lambda x: f"{x:.4f}"}))
     report_verdict(best)
 
+    fits = fit_frontiers(best)
+    report_compute_gain(best, fits)
+
     fig, ax = plt.subplots(figsize=(8, 6))
-    # faint: the full LR sweep; bold line+markers: the best-LR frontier
+    # faint: the full LR sweep; bold line+markers: the best-LR frontier; dashed: power-law fit
     for variant in sorted(best['variant'].unique()):
-        sweep = df[df['variant'] == variant]
-        ax.scatter(sweep['compute'], sweep['val_loss'], s=12, alpha=0.25)
         line = best[best['variant'] == variant].sort_values('compute')
-        ax.plot(line['compute'], line['val_loss'], marker='o', label=variant)
+        (ln,) = ax.plot(line['compute'], line['val_loss'], marker='o', label=variant)
+        sweep = df[df['variant'] == variant]
+        ax.scatter(sweep['compute'], sweep['val_loss'], s=12, alpha=0.25,
+                   color=ln.get_color())
+        if variant in fits:
+            slope, intercept = fits[variant]
+            cs = np.geomspace(line['compute'].min(), line['compute'].max(), 50)
+            ax.plot(cs, 10 ** (intercept + slope * np.log10(cs)), linestyle='--',
+                    linewidth=1, alpha=0.7, color=ln.get_color())
         for _, r in line.iterrows():
             ax.annotate(f"{r['N']/1e6:.0f}M", (r['compute'], r['val_loss']),
                         textcoords='offset points', xytext=(5, 5), fontsize=8)
