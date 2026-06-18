@@ -1,0 +1,13 @@
+{
+  "run_dir": "out/L4_H4_E256_T512_bs98304_lr0.01_rope_rms_swiglu",
+  "status": "done",
+  "step": 1016,
+  "best_val_loss": 4.425516128540039,
+  "best_perplexity": 83.55592169065406,
+  "last_val_loss": 4.425516128540039,
+  "last_perplexity": 83.55592169065406,
+  "mean_tok_per_sec": 439686.6352103028,
+  "mean_mfu": 0.1582960937214853,
+  "total_tokens": 99975168,
+  "wall_time_s": 252.03849339485168
+}

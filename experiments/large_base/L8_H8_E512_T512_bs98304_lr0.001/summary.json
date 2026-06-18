@@ -1,0 +1,13 @@
+{
+  "run_dir": "out/L8_H8_E512_T512_bs98304_lr0.001",
+  "status": "done",
+  "step": 12206,
+  "best_val_loss": 3.596367597579956,
+  "best_perplexity": 36.46553608114769,
+  "last_val_loss": 3.596367597579956,
+  "last_perplexity": 36.46553608114769,
+  "mean_tok_per_sec": 165951.77204418415,
+  "mean_mfu": 0.4119301100098274,
+  "total_tokens": 1199996928,
+  "wall_time_s": 7728.965256929398
+}

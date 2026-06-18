@@ -1,0 +1,13 @@
+{
+  "run_dir": "out/L6_H6_E384_T512_bs98304_lr0.01_swiglu",
+  "status": "done",
+  "step": 4999,
+  "best_val_loss": 3.847255229949951,
+  "best_perplexity": 46.864254934506775,
+  "last_val_loss": 3.847255229949951,
+  "last_perplexity": 46.864254934506775,
+  "mean_tok_per_sec": 265936.0096160307,
+  "mean_mfu": 0.2916392972127826,
+  "total_tokens": 491520000,
+  "wall_time_s": 2033.260962486267
+}

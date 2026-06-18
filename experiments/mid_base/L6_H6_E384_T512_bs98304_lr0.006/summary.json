@@ -1,0 +1,13 @@
+{
+  "run_dir": "out/L6_H6_E384_T512_bs98304_lr0.006",
+  "status": "done",
+  "step": 4999,
+  "best_val_loss": 3.8615939617156982,
+  "best_perplexity": 47.54106965174816,
+  "last_val_loss": 3.8615939617156982,
+  "last_perplexity": 47.54106965174816,
+  "mean_tok_per_sec": 262460.6762860624,
+  "mean_mfu": 0.288083217082702,
+  "total_tokens": 491520000,
+  "wall_time_s": 2051.920692920685
+}

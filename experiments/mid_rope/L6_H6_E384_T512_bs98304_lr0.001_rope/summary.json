@@ -1,0 +1,13 @@
+{
+  "run_dir": "out/L6_H6_E384_T512_bs98304_lr0.001_rope",
+  "status": "done",
+  "step": 4999,
+  "best_val_loss": 3.865872383117676,
+  "best_perplexity": 47.74490611983932,
+  "last_val_loss": 3.865872383117676,
+  "last_perplexity": 47.74490611983932,
+  "mean_tok_per_sec": 258024.79085148542,
+  "mean_mfu": 0.2832142814208492,
+  "total_tokens": 491520000,
+  "wall_time_s": 2085.4353075027466
+}
