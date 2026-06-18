@@ -13,6 +13,14 @@ logging. Refactored into:
 | `plot.py`            | plot & compare metrics across runs                            |
 | `sample.py`          | generate text from a checkpoint                               |
 | `test_variants.py`   | RoPE unit tests + variant param-matching checks               |
+| `analyze_scaling.py` | plot val loss vs compute (6·N·D) + baseline-vs-variant verdict |
+
+## tl;dr results
+
+3 sizes (3.2M / 10.6M / 25M non-emb params), FineWeb-Edu, single 3090.
+RoPE helps most (−0.05 val loss at 10.6M, ppl 47.5→45.0). RMSNorm ~neutral,
+SwiGLU small. All three combined stays below baseline at every size. MFU goes
+16% → 29% → 41% as the model grows (bigger matmuls → better tensor-core use).
 
 ## 1. Prepare data (one time)
 
@@ -69,11 +77,11 @@ python train.py --data-dir data/fineweb_edu --run-name <run-name> --resume
 Three modern variants are toggleable config flags (not forks), each
 parameter-matched to the baseline so comparisons are fair:
 
-| flag         | change                                              | vs baseline params |
-|--------------|-----------------------------------------------------|--------------------|
-| `--rope`     | rotary position embeddings (drops learned `wpe`)    | −1.16%             |
-| `--rmsnorm`  | RMSNorm instead of LayerNorm                        | −0.01%             |
-| `--swiglu`   | gated SwiGLU MLP, hidden shrunk to 8/3·n_embd       | −0.47%             |
+| flag        | change                                  | Δ params |
+|-------------|-----------------------------------------|----------|
+| `--rope`    | rotary pos emb, drops learned `wpe`     | −1.16%   |
+| `--rmsnorm` | RMSNorm instead of LayerNorm            | −0.01%   |
+| `--swiglu`  | SwiGLU MLP, hidden = 8/3·n_embd         | −0.47%   |
 
 Flags compose, and the run name is tagged automatically:
 
@@ -103,14 +111,30 @@ python plot.py out/runA out/runB --out cmp.png    # specific runs
 Draws val loss, perplexity, throughput and MFU vs step (one line per run) and
 prints the per-run `summary.json` as a table.
 
-## 5. Sample
+## 5. Scaling study (size sweep)
+
+Train baseline and the best variant at 3 widths (~5M / 15M / 30M non-embedding
+params, fixed depth) near their compute-optimal token budgets, then compare on a
+compute axis. Sweep a few LRs, then analyze:
+
+```bash
+python analyze_scaling.py --out-dir out --out scaling.png
+```
+
+For each (size, variant) it keeps the **best-LR** run (lowest val loss), plots
+final val loss vs compute `C = 6·N·D` on **log-log** (best-LR frontier as bold
+lines, the full LR sweep as faint points), and prints a per-size verdict on
+whether the variant sits below baseline. `N` = non-embedding params, `D` = tokens
+trained (from `summary.json`).
+
+## 6. Sample
 
 ```bash
 python sample.py --ckpt out/<run-name>/ckpt.pt --prompt "The history of" --num 3
 ```
 
-## Notes
+## env
 
-- Default model: `n_layer=6, n_head=8, n_embd=512, block_size=1024` (~45M params).
-- `--total-batch-size` is the tokens-per-optimizer-step; gradient accumulation is
-  derived from it and `--batch-size * --block-size`.
+Single RTX 3090, bf16 autocast, torch.compile, tiktoken gpt2 BPE, FineWeb-Edu
+streamed from HF.
+
