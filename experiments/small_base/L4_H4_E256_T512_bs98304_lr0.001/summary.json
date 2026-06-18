@@ -1,0 +1,13 @@
+{
+  "run_dir": "out/L4_H4_E256_T512_bs98304_lr0.001",
+  "status": "done",
+  "step": 1016,
+  "best_val_loss": 5.217553615570068,
+  "best_perplexity": 184.48231690796752,
+  "last_val_loss": 5.217553615570068,
+  "last_perplexity": 184.48231690796752,
+  "mean_tok_per_sec": 448156.383110326,
+  "mean_mfu": 0.15914763072956034,
+  "total_tokens": 99975168,
+  "wall_time_s": 247.28034210205078
+}
