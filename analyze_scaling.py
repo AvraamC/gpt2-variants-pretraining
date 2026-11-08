@@ -24,7 +24,7 @@ def variant_label(model):
 def load_runs(out_dir):
     #One row per completed run with N, D, compute, lr, val_loss
     rows = []
-    for cfg_path in glob.glob(os.path.join(out_dir, '*', 'config.json')):
+    for cfg_path in glob.glob(os.path.join(out_dir, '*/*', 'config.json')):
         run = os.path.dirname(cfg_path)
         summ_path = os.path.join(run, 'summary.json')
         if not os.path.exists(summ_path):
