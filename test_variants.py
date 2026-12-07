@@ -21,7 +21,11 @@ def test_rope_shapes():
     B, nh, T, hd = 2, 4, 16, 8
     x = torch.randn(B, nh, T, hd)
     cos, sin = build_rope_cache(T, hd)
-    assert cos.shape == (T, hd // 2) and sin.shape == (T, hd // 2)
+    #the tables come back already repeated over both halves of the head dim (T, hd),
+    #so apply_rope can multiply them with q/k directly
+    assert cos.shape == (T, hd) and sin.shape == (T, hd)
+    assert torch.equal(cos[:, :hd // 2], cos[:, hd // 2:])
+    assert torch.equal(sin[:, :hd // 2], sin[:, hd // 2:])
     out = apply_rope(x, cos, sin)
     assert out.shape == x.shape
 

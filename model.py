@@ -36,7 +36,8 @@ def build_rope_cache_old(seq_len, head_dim, base=10000.0):
 
 
 def build_rope_cache(seq_len, head_dim, base=10000.0, dtype=torch.float32):
-    #Precompute the cos/sin tables for rotary embeddings with shape seq_len,head_dim/2
+    #Precompute the cos/sin tables for rotary embeddings with shape seq_len,head_dim
+    #(each frequency repeated for both halves, so apply_rope needs no cat per call)
     assert head_dim % 2 == 0, "RoPE needs an even head dimensin"
     
     theta = 1.0 /(base ** (torch.arange(0, head_dim, 2).float() / head_dim)) #theta = 1/(10000**(2i/d))
@@ -238,12 +239,17 @@ class GPT(nn.Module):
         """Approx forward+backward FLOPs per token (PaLM/Chinchilla 6N + attention).
 
         Used for Model FLOPs Utilization (MFU). N is the non-embedding parameter
-        count; the second term accounts for the attention score/value matmuls.
+        count, the output projection is added on top of it, and the last term
+        accounts for the attention score/value matmuls.
         """
         cfg = self.config
         N = self.num_params(non_embedding=True)
         L, H, Q, T = cfg.n_layer, cfg.n_head, cfg.n_embd // cfg.n_head, cfg.block_size
-        return 6 * N + 12 * L * H * Q * T
+        #wte is tied to lm_head. As the input embedding it is a lookup and costs nothing,
+        #but as the output projection it is a dense (n_embd x vocab_size) matmul for every
+        #token: 1 forward + 2 backward. N leaves the matrix out, so count it here
+        head = 6 * cfg.n_embd * cfg.vocab_size
+        return 6 * N + head + 12 * L * H * Q * T
 
     def forward(self, idx, targets=None):
         B, T = idx.shape
