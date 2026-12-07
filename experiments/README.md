@@ -20,7 +20,8 @@ sizes + budgets (roughly Chinchilla ~20 tok/param where it fit):
 | mid   | 6 | 6 | 384 | 10.6M     | ~492M  | 5000   |
 | large | 8 | 8 | 512 | 25.2M     | ~1.2B  | 12206  |
 
-MFU = flops/token × tok/s / peak, flops/token = 6·N_nonemb + 12·L·H·Q·T.
+MFU = flops/token × tok/s / peak, flops/token = 6·N_nonemb + 6·E·V + 12·L·H·Q·T
+(6·E·V is the output projection, V = vocab).
 
 ## LR sweep — baseline (mid)
 
@@ -41,11 +42,11 @@ best LR below.
 
 | arch     | best lr | val    | ppl  | tok/s  | mfu  | Δval    |
 |----------|---------|--------|------|--------|------|---------|
-| baseline | 6e-3    | 3.859  | 47.5 | 2.62e5 | .288 | —       |
-| rope     | 6e-3    | 3.808  | 45.0 | 2.58e5 | .284 | −0.052  |
-| rmsnorm  | 6e-3    | 3.855  | 47.2 | 2.63e5 | .289 | −0.004  |
-| swiglu   | 1e-2    | 3.847  | 46.9 | 2.66e5 | .292 | −0.012  |
-| combined | 6e-3    | 3.789  | 44.2 | 2.62e5 | .287 | −0.070  |
+| baseline | 3e-3    | 3.859  | 47.4 | 2.62e5 | .715 | —       |
+| rope     | 6e-3    | 3.808  | 45.0 | 2.58e5 | .705 | −0.052  |
+| rmsnorm  | 6e-3    | 3.855  | 47.2 | 2.63e5 | .717 | −0.004  |
+| swiglu   | 1e-2    | 3.847  | 46.9 | 2.66e5 | .725 | −0.012  |
+| combined | 6e-3    | 3.789  | 44.2 | 2.62e5 | .714 | −0.070  |
 
 - rope is the clear win, basically free on throughput.
 - rmsnorm neutral on loss. (was ~9% slower before I added --compile — that was an
@@ -76,11 +77,18 @@ tok/s + MFU by size:
 
 | size  | base tok/s | base mfu | comb tok/s | comb mfu |
 |-------|------------|----------|------------|----------|
-| small | 4.48e5     | .159     | 4.40e5     | .158     |
-| mid   | 2.62e5     | .288     | 2.62e5     | .287     |
-| large | 1.66e5     | .412     | 1.62e5     | .398     |
+| small | 4.46e5     | .644     | 4.40e5     | .636     |
+| mid   | 2.62e5     | .715     | 2.62e5     | .714     |
+| large | 1.66e5     | .773     | 1.62e5     | .749     |
 
-MFU climbs with size as expected (16% → 41%).
+MFU climbs with size as expected (64% → 77%).
+
+MFU convention (this table and the ablation table): flops/token include the output
+projection, attention is counted as a dense T×T product, peak is 71.1 TFLOPS. tok/s
+is the mean logged tok/s of the run at the lr given in the tables above, and MFU is
+recomputed from it. earlier versions of this file reported 16–41% because the
+estimate excluded the output projection; the per-run json files still hold the
+values logged at the time.
 
 ## scaling fit
 

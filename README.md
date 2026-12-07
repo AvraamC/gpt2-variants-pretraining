@@ -18,9 +18,9 @@ logging. Refactored into:
 ## tl;dr results
 
 3 sizes (3.2M / 10.6M / 25M non-emb params), FineWeb-Edu, single 3090.
-RoPE helps most (−0.05 val loss at 10.6M, ppl 47.5→45.0). RMSNorm ~neutral,
+RoPE helps most (−0.05 val loss at 10.6M, ppl 47.4→45.0). RMSNorm ~neutral,
 SwiGLU small. All three combined stays below baseline at every size. MFU goes
-16% → 29% → 41% as the model grows (bigger matmuls → better tensor-core use).
+64% → 72% → 77% as the model grows (bigger matmuls → better tensor-core use).
 
 ## 1. Prepare data (one time)
 
@@ -132,6 +132,28 @@ trained (from `summary.json`).
 ```bash
 python sample.py --ckpt out/<run-name>/ckpt.pt --prompt "The history of" --num 3
 ```
+
+## Profiling
+
+One profiled run of the training loop: 8 layers / 512d / 8 heads, T=1024,
+524,288 tokens per optimizer step, bf16 autocast, torch.compile, RTX 3090.
+Measured with torch.profiler and Nsight Systems over 50 optimizer steps, after
+10 un-profiled warm-up steps.
+
+- **The loop is GPU-bound.** A kernel is running 99.4% of the time. Forward is
+  31% of a step and backward 68%; data loading and the optimizer together are
+  under 0.3%.
+- **39% of GPU time is the output projection and the loss.** The three
+  `lm_head` matmuls (one forward, two backward) take 32% and the
+  log-softmax / NLL kernels 7%. This is why `flops_per_token` counts the tied
+  output matrix.
+- **Micro-batch experiment.** With the tokens per step unchanged, micro-batch
+  32×1024 with 16 accumulation steps reaches 162,915 tok/s against 154,130
+  tok/s for 16×1024 with 32 accumulation steps (+5.7%; step time 3,402 →
+  3,218 ms; MFU 77% → 82%). Peak GPU memory roughly doubles, from 8.7 GB to
+  16.8 GB. Evaluation uses the same micro-batch, so at 32×1024 the 50 eval
+  batches need more tokens than a 1M-token `val.bin` holds and start to
+  repeat. This is a measurement only; the default settings are unchanged.
 
 ## env
 

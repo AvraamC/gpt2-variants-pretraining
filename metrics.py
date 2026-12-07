@@ -22,6 +22,9 @@ GPU_PEAK_TFLOPS = {
     'H100': 989.0,
     'H200': 989.0,
     'RTX 4090': 165.0,
+    #71.1 is NVIDIA's published bf16 (fp32 accumulate) figure for the RTX 3090 at the
+    #reference boost clock (GA102 whitepaper). This card measured about 83 TFLOPS on a
+    #plain bf16 matmul, so a single kernel can run above the table value
     'RTX 3090': 71.1, 
 }
 
