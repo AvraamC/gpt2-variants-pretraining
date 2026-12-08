@@ -1,4 +1,4 @@
-# GPT-2 experiments on FineWeb-Edu (Summary created with LLM)
+# GPT-2 experiments on FineWeb-Edu 
 
 Minimal, vanilla GPT-2 training pipeline (nanoGPT style) with per-run experiment
 logging. Refactored into:
