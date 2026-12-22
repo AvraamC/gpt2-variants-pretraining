@@ -1,7 +1,33 @@
-# GPT-2 experiments on FineWeb-Edu 
+# GPT-2 experiments on FineWeb-Edu
 
 Minimal, vanilla GPT-2 training pipeline (nanoGPT style) with per-run experiment
-logging. Refactored into:
+logging. Used to check what RoPE, RMSNorm and SwiGLU each do at a matched
+parameter count.
+
+## tl;dr results
+
+29 runs, 3 sizes (3.2M / 10.6M / 25M non-emb params), FineWeb-Edu, single 3090.
+Every variant is parameter-matched to the baseline (within 2%) and got its own
+LR sweep.
+
+![val loss vs compute](experiments/figures/scaling.png)
+
+| arch (10.6M) | Δ val loss |
+|--------------|------------|
+| rope         | −0.052     |
+| rmsnorm      | −0.004     |
+| swiglu       | −0.012     |
+| all three    | −0.070     |
+
+RoPE helps most (ppl 47.4→45.0). RMSNorm ~neutral, SwiGLU small. All three
+combined stays below baseline at every size (−0.24 / −0.07 / −0.05), so the gain
+shrinks as the model grows. MFU goes 64% → 72% → 77% as the model grows (bigger
+matmuls → better tensor-core use).
+
+One seed per run, so differences around 0.01 can be noise. All settings and
+numbers are in [experiments/README.md](experiments/README.md).
+
+## Files
 
 | file                 | purpose                                                        |
 |----------------------|----------------------------------------------------------------|
@@ -14,13 +40,6 @@ logging. Refactored into:
 | `sample.py`          | generate text from a checkpoint                               |
 | `test_variants.py`   | RoPE unit tests + variant param-matching checks               |
 | `analyze_scaling.py` | plot val loss vs compute (6·N·D) + baseline-vs-variant verdict |
-
-## tl;dr results
-
-3 sizes (3.2M / 10.6M / 25M non-emb params), FineWeb-Edu, single 3090.
-RoPE helps most (−0.05 val loss at 10.6M, ppl 47.4→45.0). RMSNorm ~neutral,
-SwiGLU small. All three combined stays below baseline at every size. MFU goes
-64% → 72% → 77% as the model grows (bigger matmuls → better tensor-core use).
 
 ## 1. Prepare data (one time)
 
@@ -113,9 +132,9 @@ prints the per-run `summary.json` as a table.
 
 ## 5. Scaling study (size sweep)
 
-Train baseline and the best variant at 3 widths (~5M / 15M / 30M non-embedding
-params, fixed depth) near their compute-optimal token budgets, then compare on a
-compute axis. Sweep a few LRs, then analyze:
+Train baseline and the best variant at 3 sizes (3.2M / 10.6M / 25.2M non-embedding
+params) near their compute-optimal token budgets, then compare on a compute axis.
+Sweep a few LRs, then analyze:
 
 ```bash
 python analyze_scaling.py --out-dir out --out scaling.png
